@@ -57,15 +57,50 @@ def build_scf_parser() -> argparse.ArgumentParser:
     )
 
     p_query = sub.add_parser("recall-kits", help="执行一次在线演艺桁架安全扣件召回并签发回执")
-    p_query.add_argument("--query", required=True, help="待处理业务查询文本")
+    p_query.add_argument("--query", required=True, help="待处理业务查询文本（可含“承载下限 8kN”）")
     p_query.add_argument("--at", default="2026-12-02T10:00:00Z", help="评估时间戳（ISO-8601 UTC）")
     p_query.add_argument("--zone", default="", help="目标业务分区（truss_profile）")
-    p_query.add_argument("--limit", type=int, default=5, help="最大返回条数")
+    p_query.add_argument("--limit", type=int, default=5, help="最大返回条数（同时作为未指定件数时的需求数）")
+    p_query.add_argument("--min-load-kn", "--load-floor-kn", "--carry-floor-kn", "--min-load",
+                         "--floor", "--load-floor", "--load-lower-bound-kn", "--required-load-kn",
+                         dest="min_load_kn", default=None,
+                         help="询单承载下限（kN，兼容 N；低于该值的实测件由安全门控剔除）")
+    p_query.add_argument("--required-count", "--demand-count", "--need-count", "--quantity",
+                         "--need", "--demand", "--required-quantity",
+                         dest="required_count", type=int, default=None,
+                         help="询单需求扣件成套包数量（默认取 --limit）")
+    p_query.add_argument("--fallback-credibility", type=float, default=0.5,
+                         help="失联/标称兜底值的来源可信度系数（默认 0.5）")
+    p_query.add_argument("--decay-half-life-h", type=float, default=24.0,
+                         help="实测读数陈旧衰减半衰期小时数（默认 24）")
     p_query.add_argument("--user-id", default=None, help="访问授权用户标识")
     p_query.add_argument("--subject-id", default="", help="实验分流主体标识")
     p_query.add_argument("--layer", default="", help="互斥实验层名")
     p_query.add_argument("--history", action="append", default=[], help="多轮会话历史上下文（可多次传入）")
     p_query.add_argument("--export-receipt", default=None, help="原子导出回执 JSON 文件路径")
+
+    p_dispatch = sub.add_parser(
+        "dispatch-list",
+        aliases=["dispatch", "transfer-list", "allocation-list"],
+        help="从现有召回入口按询单承载下限输出成套扣件调拨清单（含失联补位判断与依据）",
+    )
+    p_dispatch.add_argument("--query", required=True, help="待处理询单文本（可含“承载下限 8kN”）")
+    p_dispatch.add_argument("--at", default="2026-12-02T10:00:00Z", help="查询时刻（ISO-8601 UTC）")
+    p_dispatch.add_argument("--zone", default="", help="目标业务分区（truss_profile）")
+    p_dispatch.add_argument("--limit", type=int, default=5, help="召回/清单最大规模")
+    p_dispatch.add_argument("--min-load-kn", "--load-floor-kn", "--carry-floor-kn", "--min-load",
+                           "--floor", "--load-floor", "--load-lower-bound-kn", "--required-load-kn",
+                           dest="min_load_kn", default=None, help="询单承载下限（kN）")
+    p_dispatch.add_argument("--required-count", "--demand-count", "--need-count", "--quantity",
+                           "--need", "--demand", "--required-quantity",
+                           dest="required_count", type=int, default=None, help="需求件数（默认取 --limit）")
+    p_dispatch.add_argument("--fallback-credibility", type=float, default=0.5, help="兜底值可信度系数")
+    p_dispatch.add_argument("--decay-half-life-h", type=float, default=24.0, help="读数衰减半衰期（小时）")
+    p_dispatch.add_argument("--user-id", default=None, help="访问授权用户标识")
+    p_dispatch.add_argument("--subject-id", default="", help="实验分流主体标识")
+    p_dispatch.add_argument("--layer", default="", help="互斥实验层名")
+    p_dispatch.add_argument("--history", action="append", default=[], help="多轮会话历史上下文")
+    p_dispatch.add_argument("--export-receipt", default=None, help="原子导出回执 JSON 文件路径")
 
     p_dirty = sub.add_parser("demo-dirty", help="演练脏查询退化、零结果轨迹与坏行隔离暂存")
     p_dirty.add_argument("--bundle", default=None, help="脏数据演练包 JSON 路径")
@@ -141,7 +176,13 @@ def run_scf_cli(argv: Optional[Sequence[str]] = None) -> int:
                 srv.server_close()
             return 0
 
-        if ns.command == "recall-kits":
+        if ns.command in (
+            "recall-kits",
+            "dispatch-list",
+            "dispatch",
+            "transfer-list",
+            "allocation-list",
+        ):
             export_path = Path(ns.export_receipt) if ns.export_receipt else None
             out = pipe.execute_scf_query(
                 query_text=ns.query,
@@ -149,12 +190,33 @@ def run_scf_cli(argv: Optional[Sequence[str]] = None) -> int:
                 zone=ns.zone,
                 limit=ns.limit,
                 user_id=ns.user_id,
-                subject_id=ns.subject_id,
-                layer=ns.layer,
+                subject_id=getattr(ns, "subject_id", ""),
+                layer=getattr(ns, "layer", ""),
                 history=ns.history or None,
                 export_receipt_path=export_path,
+                min_load_kn=getattr(ns, "min_load_kn", None),
+                required_count=getattr(ns, "required_count", None),
+                fallback_credibility=getattr(ns, "fallback_credibility", 0.5),
+                decay_half_life_h=getattr(ns, "decay_half_life_h", 24.0),
             )
-            _print_scf_json(out)
+            if ns.command != "recall-kits":
+                _print_scf_json(
+                    {
+                        "service": "scaffoldkit",
+                        "entry": "dispatch-list",
+                        "invoked_command": ns.command,
+                        "evaluated_at": out["evaluated_at"],
+                        "query_text": ns.query,
+                        "zone": ns.zone,
+                        "outcome_code": out["outcome_code"],
+                        "load_floor_kn": out["load_floor_kn"],
+                        "required_count": out["required_count"],
+                        "dispatch_list": out["dispatch_list"],
+                        "receipt": out["receipt"],
+                    }
+                )
+            else:
+                _print_scf_json(out)
             return 0
 
         if ns.command == "demo-dirty":

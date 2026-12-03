@@ -6,7 +6,8 @@
   "http": {
     "host": "0.0.0.0",
     "port": 18245,
-    "endpoint": "/api/v1/kits"
+    "endpoint": "/api/v1/kits",
+    "dispatch_endpoint": "/api/v1/dispatch-list"
   },
   "storage": {
     "engine": "sqlite3-wal",
@@ -63,6 +64,12 @@
       "package": "handover_log",
       "title": "出库交接与失效审计",
       "entry": "receipt/feedback"
+    },
+    {
+      "id": "M8",
+      "package": "dispatch_allocation",
+      "title": "询单承载下限调拨清单",
+      "entry": "recall-kits --min-load-kn / dispatch-list /api/v1/dispatch-list"
     }
   ]
 }

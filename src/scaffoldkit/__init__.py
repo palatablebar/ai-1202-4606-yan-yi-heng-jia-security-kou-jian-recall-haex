@@ -3,17 +3,25 @@
 from scaffoldkit.db_store import StageRigLedger, resolve_scf_db_path
 from scaffoldkit.pipeline import KitDispatchPipeline
 from scaffoldkit.seed_loader import load_scf_baseline_seed, load_scf_dirty_bundle
+from scaffoldkit.dispatch_allocation import (
+    TrussKitDispatchList,
+    TrussKitDispatchService,
+    scf_build_dispatch_list,
+    scf_extract_load_floor,
+)
 
 PACKAGE_NAME = "scaffoldkit"
 SERVICE_TITLE = "演艺桁架安全扣件召回"
 DEFAULT_PORT = 18245
 DEFAULT_ENDPOINT = "/api/v1/kits"
+DISPATCH_ENDPOINT = "/api/v1/dispatch-list"
 METRIC_FIELD = "safe_load_kn"
 METRIC_UNIT = "kN"
 ALT_METRIC_UNIT = "N"
 ZONE_FIELD = "truss_profile"
 ARCHETYPE_MODE = "fulfillment"
 RESULT_COLLECTION_KEY = "approved_kits"
+DISPATCH_COLLECTION_KEY = "dispatch_list"
 
 
 def describe_scf_package() -> dict[str, object]:
@@ -23,6 +31,7 @@ def describe_scf_package() -> dict[str, object]:
         "title": SERVICE_TITLE,
         "port": DEFAULT_PORT,
         "endpoint": DEFAULT_ENDPOINT,
+        "dispatch_endpoint": DISPATCH_ENDPOINT,
         "metric": METRIC_FIELD,
         "unit": METRIC_UNIT,
         "zone_field": ZONE_FIELD,
@@ -34,6 +43,8 @@ __all__ = [
     "ARCHETYPE_MODE",
     "DEFAULT_ENDPOINT",
     "DEFAULT_PORT",
+    "DISPATCH_COLLECTION_KEY",
+    "DISPATCH_ENDPOINT",
     "METRIC_FIELD",
     "METRIC_UNIT",
     "PACKAGE_NAME",
@@ -42,6 +53,10 @@ __all__ = [
     "ZONE_FIELD",
     "StageRigLedger",
     "KitDispatchPipeline",
+    "TrussKitDispatchService",
+    "TrussKitDispatchList",
+    "scf_build_dispatch_list",
+    "scf_extract_load_floor",
     "describe_scf_package",
     "load_scf_baseline_seed",
     "load_scf_dirty_bundle",

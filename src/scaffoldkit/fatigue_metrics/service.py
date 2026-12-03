@@ -1,9 +1,12 @@
 import sqlite3
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from scaffoldkit.truss_registry.contracts import TrussKitCatalogItem
 from scaffoldkit.fatigue_metrics.contracts import TrussKitSignalBundle, TrussKitTelemetryPoint
 from scaffoldkit.fatigue_metrics.cycle_sensor import (
+    SCF_NOMINAL_FALLBACK_CREDIBILITY,
+    SCF_READING_DECAY_HALF_LIFE_H,
+    scf_build_pit_diagnostics,
     scf_compute_srm_guardrail,
     scf_convert_to_canonical_unit,
     scf_resolve_point_in_time_signals,
@@ -85,13 +88,29 @@ class TrussKitTelemetryService:
             "telemetry_generation": self.current_scf_tel_gen(),
         }
 
-    def resolve_scf_bundle(self, rig_packs: Sequence[TrussKitCatalogItem], scf_at: str) -> TrussKitSignalBundle:
+    def resolve_scf_bundle(
+        self,
+        rig_packs: Sequence[TrussKitCatalogItem],
+        scf_at: str,
+        scf_reference_ids: Optional[Sequence[str]] = None,
+        scf_decay_half_life_h: float = SCF_READING_DECAY_HALF_LIFE_H,
+        scf_fallback_credibility: float = SCF_NOMINAL_FALLBACK_CREDIBILITY,
+    ) -> TrussKitSignalBundle:
         scf_readings = self.list_scf_points()
-        scf_res = scf_resolve_point_in_time_signals(rig_packs, scf_readings, scf_at)
+        scf_res = scf_resolve_point_in_time_signals(
+            rig_packs,
+            scf_readings,
+            scf_at,
+            scf_reference_ids=scf_reference_ids,
+            scf_decay_half_life_h=scf_decay_half_life_h,
+            scf_fallback_credibility=scf_fallback_credibility,
+        )
         scf_grd = scf_compute_srm_guardrail(scf_readings, scf_at)
+        scf_diag = scf_build_pit_diagnostics(rig_packs, scf_readings, scf_at, scf_reference_ids=scf_reference_ids)
         return TrussKitSignalBundle(
             scf_tel_gen=self.current_scf_tel_gen(),
             scf_active_schema=self.active_scf_schema(),
             scf_signals=scf_res,
             scf_guardrail=scf_grd,
+            scf_pit_diagnostics=scf_diag,
         )

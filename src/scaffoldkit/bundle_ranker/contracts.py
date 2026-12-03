@@ -19,6 +19,9 @@ class TrussKitRankedEntry:
     scf_qstart: int = -1
     scf_qend: int = -1
     scf_members: Tuple[str, ...] = field(default_factory=tuple)
+    scf_confidence: float = 1.0
+    scf_contact_state: str = ""
+    scf_decay: float = 1.0
 
     def serialize_scf_entry(self) -> Dict[str, Any]:
         scf_out: Dict[str, Any] = {
@@ -32,6 +35,9 @@ class TrussKitRankedEntry:
                 "unit": "kN",
                 "source": self.scf_sig_src,
                 "fallback_reason": self.scf_fb_reason,
+                "decay_factor": round(self.scf_decay, 6),
+                "confidence": round(self.scf_confidence, 6),
+                "contact_state": self.scf_contact_state,
             },
             "decision_reason": self.scf_dec_reason,
             "ood_rejected": self.scf_ood,

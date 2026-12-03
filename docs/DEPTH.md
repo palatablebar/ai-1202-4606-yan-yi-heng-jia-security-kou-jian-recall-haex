@@ -14,8 +14,9 @@
 | M3 | 探伤超期与荷载禁租 | 硬性过滤未过无损探伤或超出安全荷载的扣件批次。 | `src/scaffoldkit/load_interlock/contracts.py`, `src/scaffoldkit/load_interlock/ndt_cutoff.py`, `src/scaffoldkit/load_interlock/service.py` | `tests/test_load_interlock.py` |
 | M4 | 规格与成套共现召回 | 融合规格倒排与成套搭配图谱得分并纠偏曝光位置偏置。 | `src/scaffoldkit/kit_candidates/contracts.py`, `src/scaffoldkit/kit_candidates/cooccur_recall.py`, `src/scaffoldkit/kit_candidates/service.py` | `tests/test_kit_candidates.py` |
 | M5 | 疲劳周次双时点监测 | 按检测与同步双时点读取受力疲劳度并提供标称兜底。 | `src/scaffoldkit/fatigue_metrics/contracts.py`, `src/scaffoldkit/fatigue_metrics/cycle_sensor.py`, `src/scaffoldkit/fatigue_metrics/service.py` | `tests/test_fatigue_metrics.py` |
-| M6 | 成套配货安全排序 | 兼顾荷载安全系数、成套完整度与融合秩次输出清单。 | `src/scaffoldkit/bundle_ranker/contracts.py`, `src/scaffoldkit/bundle_ranker/rig_selector.py`, `src/scaffoldkit/bundle_ranker/service.py` | `tests/test_bundle_ranker.py` |
+| M6 | 成套配货安全排序 | 兼顾荷载安全系数、成套完整度与融合秩次输出清单，并按可信度折减陈旧/兜底信号。 | `src/scaffoldkit/bundle_ranker/contracts.py`, `src/scaffoldkit/bundle_ranker/rig_selector.py`, `src/scaffoldkit/bundle_ranker/service.py` | `tests/test_bundle_ranker.py` |
 | M7 | 出库交接与失效审计 | 签发绑定探伤世代的交接回执，禁租更新后拒收旧单。 | `src/scaffoldkit/handover_log/contracts.py`, `src/scaffoldkit/handover_log/rig_receipt.py`, `src/scaffoldkit/handover_log/service.py` | `tests/test_handover_log.py` |
+| M8 | 询单下限调拨清单 | 按询单承载下限执行安全门控，识别失联件并两阶段补位，可信度折减排序，输出逐项依据。 | `src/scaffoldkit/dispatch_allocation/contracts.py`, `src/scaffoldkit/dispatch_allocation/allocator.py`, `src/scaffoldkit/dispatch_allocation/service.py` | `tests/test_dispatch_list_requirements.py` |
 
 ## 深度陷阱登记表
 
@@ -31,3 +32,9 @@
 | TRAP-50 | 监测实验分组流量配比偏斜（SRM）及异常失败率，超阈值立即触发护栏告警与熔断 | `src/scaffoldkit/fatigue_metrics/cycle_sensor.py` | `tests/test_fatigue_metrics.py::TestTrussKitTelemetry::test_srm_guardrail_breach_detection` |
 | TRAP-53 | 上游词典、目录、禁售或遥测任一变更均推进对应世代位并向回执与审计模块实时传播 | `src/scaffoldkit/handover_log/service.py` | `tests/test_handover_log.py::TestTrussKitAudit::test_edition_vector_propagation` |
 | TRAP-54 | 脏查询、空白字符或过期凭据进入请求链时优雅退化并返回清晰可观测状态，不崩溃 | `src/scaffoldkit/rigging_parser/service.py` | `tests/test_rigging_parser.py::TestTrussKitLexicon::test_dirty_query_graceful_degradation` |
+| TRAP-55 | 询单承载下限硬门控：点时点有效实测荷载（单位归一后）低于下限的件在排序前从召回池剔除，门控轨迹回灌召回与回执 `item_ids`；晚于查询时刻的低读数不得拉低门控采用值 | `src/scaffoldkit/dispatch_allocation/allocator.py`, `src/scaffoldkit/pipeline.py` | `tests/test_dispatch_list_requirements.py::TestDispatchFloorScenario::test_floor_gate_removes_measured_below_floor_from_pool` |
+| TRAP-56 | 失联件（无查询时点前有效已到读数、仅靠目录标称兜底）只能在实测合格件凑不齐时以 `SCF_ROLE_LOST_CONTACT_SUBSTITUTE` 补位；两阶段配额保证高标称失联件不得凭标称荷载挤掉实测主配件 | `src/scaffoldkit/dispatch_allocation/allocator.py` | `tests/test_dispatch_list_requirements.py::TestDispatchFloorScenario::test_lost_contact_high_nominal_fills_gap_but_never_precedes_measured` |
+| TRAP-57 | 双时点门控在调拨链路同样生效：`sampled_at>at` 或 `arrived_at>at` 的读数不算已到（含采样早但晚回传），计入 `pit_diagnostics` 并在清单依据中注明 | `src/scaffoldkit/fatigue_metrics/cycle_sensor.py`, `src/scaffoldkit/dispatch_allocation/allocator.py` | `tests/test_dispatch_list_requirements.py::TestDispatchFloorScenario::test_future_reading_after_query_time_not_counted_for_gate` |
+| TRAP-58 | 排序可信度折减：实测信号按采样龄期半衰期指数衰减，兜底标称值施加来源可信度系数（默认 0.5）；`scf_score_components` 的荷载 z 项与可信度相乘并叠加可信度次序项 | `src/scaffoldkit/bundle_ranker/rig_selector.py`, `src/scaffoldkit/fatigue_metrics/cycle_sensor.py` | `tests/test_dispatch_list_requirements.py::TestDispatchFloorScenario::test_stale_and_fallback_credibility_discount_in_ranking` |
+| TRAP-59 | 标准化参照总体只含当前可见/未禁租/窗口有效在用件；已禁租件即使补报极端荷载也不进入 Welford 均值/标准差，在用件 z 分逐位不变（禁租件自身仍按同一分布输出离群 z） | `src/scaffoldkit/fatigue_metrics/cycle_sensor.py`, `src/scaffoldkit/pipeline.py` | `tests/test_dispatch_list_requirements.py::TestDispatchFloorScenario::test_banned_kit_extreme_report_cannot_skew_inuse_zscore` |
+| TRAP-60 | 调拨清单逐行输出中文依据与结构化因子（采用值/时间戳/龄期/衰减/可信度/z/排序分/忽略读数数），整单输出时点口径、折减规则、标准化池与盘点计数 | `src/scaffoldkit/dispatch_allocation/contracts.py`, `src/scaffoldkit/dispatch_allocation/allocator.py` | `tests/test_dispatch_list_requirements.py::TestDispatchFloorScenario::test_dispatch_list_writes_explicit_basis_for_every_line` |

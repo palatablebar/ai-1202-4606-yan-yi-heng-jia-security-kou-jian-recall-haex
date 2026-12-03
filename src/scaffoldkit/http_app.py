@@ -20,6 +20,14 @@ SCF_ROUTES: Tuple[Dict[str, str], ...] = (
     {"method": "GET", "path": "/api/v1/editions", "summary": "查询词典、目录、限制与遥测世代"},
     {"method": "GET", "path": "/api/v1/kits", "summary": "按查询参数执行演艺桁架安全扣件召回"},
     {"method": "POST", "path": "/api/v1/kits", "summary": "按 JSON 请求体执行演艺桁架安全扣件召回"},
+    {"method": "GET", "path": "/api/v1/dispatch", "summary": "按询单承载下限输出成套扣件调拨清单（别名）"},
+    {"method": "POST", "path": "/api/v1/dispatch", "summary": "按 JSON 请求体输出成套扣件调拨清单"},
+    {"method": "GET", "path": "/api/v1/dispatch-list", "summary": "按询单承载下限输出成套扣件调拨清单"},
+    {"method": "POST", "path": "/api/v1/dispatch-list", "summary": "按 JSON 请求体输出成套扣件调拨清单"},
+    {"method": "GET", "path": "/api/v1/transfer-list", "summary": "调拨清单别名入口（transfer-list）"},
+    {"method": "POST", "path": "/api/v1/transfer-list", "summary": "调拨清单别名入口（transfer-list）"},
+    {"method": "GET", "path": "/api/v1/allocation", "summary": "调拨清单别名入口（allocation）"},
+    {"method": "POST", "path": "/api/v1/allocation", "summary": "调拨清单别名入口（allocation）"},
     {"method": "GET", "path": "/api/v1/lexicon", "summary": "列出当前词典规则"},
     {"method": "POST", "path": "/api/v1/lexicon", "summary": "新增或更新词典规则并推进世代"},
     {"method": "GET", "path": "/api/v1/catalog", "summary": "列出在线主目录记录"},
@@ -44,6 +52,49 @@ class TrussKitHttpServer(ThreadingHTTPServer):
     def __init__(self, server_address: Tuple[str, int], pipeline: KitDispatchPipeline) -> None:
         self.scf_pipeline = pipeline
         super().__init__(server_address, TrussKitRequestHandler)
+
+
+_SCF_FLOOR_PARAM_KEYS = (
+    "min_load_kn",
+    "load_floor_kn",
+    "load_floor",
+    "floor",
+    "carry_floor_kn",
+    "carry_floor",
+    "required_load_kn",
+    "min_safe_load_kn",
+    "load_lower_bound_kn",
+    "load_lower_bound",
+    "min_load",
+    "承载下限",
+)
+_SCF_COUNT_PARAM_KEYS = (
+    "required_count",
+    "demand_count",
+    "need_count",
+    "target_count",
+    "spare_count",
+    "required_quantity",
+    "quantity",
+    "count",
+    "need",
+    "demand",
+)
+
+
+def _scf_pick_first(mapping: Any, keys: Tuple[str, ...], default: Any = None) -> Any:
+    if not isinstance(mapping, dict):
+        return default
+    for scf_key in keys:
+        if scf_key in mapping and mapping[scf_key] not in (None, ""):
+            return mapping[scf_key]
+    return default
+
+
+def _scf_optional_int(scf_value: Any) -> Optional[int]:
+    if scf_value in (None, ""):
+        return None
+    return int(scf_value)
 
 
 class TrussKitRequestHandler(BaseHTTPRequestHandler):
@@ -131,26 +182,43 @@ class TrussKitRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if route == "/api/v1/kits":
-            q_text = qs.get("q", qs.get("query", [""]))[0]
-            at = qs.get("at", ["2026-12-02T10:00:00Z"])[0] or "2026-12-02T10:00:00Z"
-            zone = qs.get("zone", qs.get("truss_profile", [""]))[0]
-            user_id = qs.get("user_id", [""])[0] or None
-            subject_id = qs.get("subject_id", [""])[0]
-            layer = qs.get("layer", [""])[0]
+        if route in (
+            "/api/v1/kits",
+            "/api/v1/dispatch",
+            "/api/v1/dispatch-list",
+            "/api/v1/transfer-list",
+            "/api/v1/allocation",
+        ):
+            q_flat = {k: v[0] for k, v in qs.items() if v}
+            q_text = q_flat.get("q", q_flat.get("query", ""))
+            at = q_flat.get("at", "2026-12-02T10:00:00Z") or "2026-12-02T10:00:00Z"
+            zone = q_flat.get("zone", q_flat.get("truss_profile", ""))
+            user_id = q_flat.get("user_id") or None
+            subject_id = q_flat.get("subject_id", "")
+            layer = q_flat.get("layer", "")
             try:
-                limit = max(1, min(20, int(qs.get("limit", ["5"])[0])))
+                limit = max(1, min(20, int(q_flat.get("limit", "5"))))
             except ValueError:
                 limit = 5
-            result = self._pipe.execute_scf_query(
-                query_text=q_text,
-                at=at,
-                zone=zone,
-                limit=limit,
-                user_id=user_id,
-                subject_id=subject_id,
-                layer=layer,
-            )
+            floor_raw = _scf_pick_first(q_flat, _SCF_FLOOR_PARAM_KEYS)
+            try:
+                count_raw = _scf_optional_int(_scf_pick_first(q_flat, _SCF_COUNT_PARAM_KEYS))
+                result = self._pipe.execute_scf_query(
+                    query_text=q_text,
+                    at=at,
+                    zone=zone,
+                    limit=limit,
+                    user_id=user_id,
+                    subject_id=subject_id,
+                    layer=layer,
+                    min_load_kn=floor_raw,
+                    required_count=count_raw,
+                    fallback_credibility=float(q_flat.get("fallback_credibility", "0.5")),
+                    decay_half_life_h=float(q_flat.get("decay_half_life_h", "24.0")),
+                )
+            except ValueError as exc:
+                self._send_scf_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
             self._send_scf_json(HTTPStatus.OK, result)
             return
 
@@ -180,9 +248,22 @@ class TrussKitRequestHandler(BaseHTTPRequestHandler):
 
         at = str(body.get("at", "2026-12-02T10:00:00Z"))
         try:
-            if route == "/api/v1/kits":
+            if route in (
+                "/api/v1/kits",
+                "/api/v1/dispatch",
+                "/api/v1/dispatch-list",
+                "/api/v1/transfer-list",
+                "/api/v1/allocation",
+            ):
                 hist_raw = body.get("history")
                 hist_list: Optional[List[str]] = [str(x) for x in hist_raw] if isinstance(hist_raw, list) else None
+                inquiry = body.get("inquiry") if isinstance(body.get("inquiry"), dict) else None
+                floor_raw = body.get("min_load_kn", body.get("load_floor_kn", body.get("load_floor")))
+                if floor_raw is None:
+                    floor_raw = _scf_pick_first(body, _SCF_FLOOR_PARAM_KEYS)
+                count_raw = body.get("required_count", body.get("demand_count", body.get("quantity")))
+                if count_raw is None:
+                    count_raw = _scf_pick_first(body, _SCF_COUNT_PARAM_KEYS)
                 res = self._pipe.execute_scf_query(
                     query_text=str(body.get("query", body.get("text", ""))),
                     at=at,
@@ -192,6 +273,11 @@ class TrussKitRequestHandler(BaseHTTPRequestHandler):
                     subject_id=str(body.get("subject_id", "")),
                     layer=str(body.get("layer", "")),
                     history=hist_list,
+                    min_load_kn=floor_raw,
+                    required_count=count_raw,
+                    fallback_credibility=float(body.get("fallback_credibility", 0.5)),
+                    decay_half_life_h=float(body.get("decay_half_life_h", 24.0)),
+                    inquiry=inquiry,
                 )
                 self._send_scf_json(HTTPStatus.OK, res)
                 return

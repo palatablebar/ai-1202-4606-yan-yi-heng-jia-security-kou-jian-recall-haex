@@ -38,6 +38,12 @@ class TrussKitResolvedSignal:
     scf_schema_ver: str
     scf_fb_reason: str = ""
     scf_decay: float = 1.0
+    scf_confidence: float = 1.0
+    scf_contact_state: str = "SCF_CONTACT_MEASURED"
+    scf_sampled_at: str = ""
+    scf_arrived_at: str = ""
+    scf_age_hours: float = 0.0
+    scf_pit_ignored_readings: int = 0
 
     def serialize_scf_signal(self) -> Dict[str, Any]:
         return {
@@ -49,6 +55,12 @@ class TrussKitResolvedSignal:
             "schema_ver": self.scf_schema_ver,
             "fallback_reason": self.scf_fb_reason,
             "decay_factor": round(self.scf_decay, 6),
+            "confidence": round(self.scf_confidence, 6),
+            "contact_state": self.scf_contact_state,
+            "sampled_at": self.scf_sampled_at,
+            "arrived_at": self.scf_arrived_at,
+            "age_hours": round(self.scf_age_hours, 3),
+            "pit_ignored_readings": self.scf_pit_ignored_readings,
         }
 
 
@@ -80,6 +92,7 @@ class TrussKitSignalBundle:
     scf_active_schema: str
     scf_signals: Dict[str, TrussKitResolvedSignal] = field(default_factory=dict)
     scf_guardrail: TrussKitGuardrailSummary = field(default_factory=TrussKitGuardrailSummary)
+    scf_pit_diagnostics: Dict[str, Any] = field(default_factory=dict)
 
     def serialize_scf_bundle(self) -> Dict[str, Any]:
         return {
@@ -87,4 +100,5 @@ class TrussKitSignalBundle:
             "active_schema": self.scf_active_schema,
             "signals": {k: v.serialize_scf_signal() for k, v in sorted(self.scf_signals.items())},
             "guardrail": self.scf_guardrail.serialize_scf_guardrail(),
+            "pit_diagnostics": dict(self.scf_pit_diagnostics),
         }
